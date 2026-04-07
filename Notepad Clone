@@ -1,0 +1,246 @@
+import sys
+from PyQt5.QtWidgets import *
+from PyQt5.QtGui import QKeySequence, QTextCursor, QFont
+from PyQt5.QtCore import Qt
+from PyQt5.QtWidgets import QStyle # Digunakan untuk StandardPixmap
+
+# --- 1. Custom Dialog Find & Replace (Menggunakan QDialog & QLineEdit) ---
+class FindReplaceDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Find & Replace")
+        self.editor = parent.editor
+        
+        layout = QVBoxLayout()
+        self.txt_find = QLineEdit(placeholderText="Cari teks...")
+        self.txt_replace = QLineEdit(placeholderText="Ganti dengan...")
+        
+        # Menggunakan tombol manual agar sesuai perintah (Find Next, Replace, Replace All)
+        btn_layout = QHBoxLayout()
+        self.btn_find = QPushButton("Find Next")
+        self.btn_replace = QPushButton("Replace")
+        self.btn_replace_all = QPushButton("Replace All")
+        
+        btn_layout.addWidget(self.btn_find)
+        btn_layout.addWidget(self.btn_replace)
+        btn_layout.addWidget(self.btn_replace_all)
+        
+        layout.addWidget(QLabel("Cari:"))
+        layout.addWidget(self.txt_find)
+        layout.addWidget(QLabel("Ganti:"))
+        layout.addWidget(self.txt_replace)
+        layout.addLayout(btn_layout)
+        self.setLayout(layout)
+
+        # Connect signals
+        self.btn_find.clicked.connect(self.find_next)
+        self.btn_replace.clicked.connect(self.replace)
+        self.btn_replace_all.clicked.connect(self.replace_all)
+
+    def find_next(self):
+        text = self.txt_find.text()
+        if not self.editor.find(text):
+            self.editor.moveCursor(QTextCursor.Start)
+            self.editor.find(text)
+
+    def replace(self):
+        cursor = self.editor.textCursor()
+        if cursor.hasSelection():
+            cursor.insertText(self.txt_replace.text())
+
+    def replace_all(self):
+        content = self.editor.toPlainText()
+        new_content = content.replace(self.txt_find.text(), self.txt_replace.text())
+        self.editor.setPlainText(new_content)
+
+# --- 2. Jendela Utama (QMainWindow) ---
+class NotepadClone(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.file_path = None
+        self.is_modified = False
+        self.initUI()
+
+    def initUI(self):
+        self.setWindowTitle("Untitled - Notepad Clone")
+        self.setGeometry(100, 100, 800, 600)
+
+        # Central Widget: QTextEdit
+        self.editor = QTextEdit()
+        self.setCentralWidget(self.editor)
+        self.editor.textChanged.connect(self.handle_text_changed)
+
+        # Inisialisasi Komponen sesuai Tabel
+        self.create_menu_bar()
+        self.create_toolbar()
+        self.create_status_bar()
+        self.apply_qss()
+
+    def create_menu_bar(self):
+        menubar = self.menuBar() # QMenuBar
+
+        # Menu File
+        file_menu = menubar.addMenu("File")
+        
+        # Menggunakan QAction & QKeySequence sesuai tabel
+        new_act = QAction("New", self)
+        new_act.setShortcut(QKeySequence.New)
+        new_act.triggered.connect(self.file_new)
+        
+        open_act = QAction("Open", self)
+        open_act.setShortcut(QKeySequence.Open)
+        open_act.triggered.connect(self.file_open)
+
+        save_act = QAction("Save", self)
+        save_act.setShortcut(QKeySequence.Save)
+        save_act.triggered.connect(self.file_save)
+
+        save_as_act = QAction("Save As", self)
+        save_as_act.triggered.connect(self.file_save_as)
+
+        file_menu.addActions([new_act, open_act, save_act, save_as_act])
+
+        # Menu Edit
+        edit_menu = menubar.addMenu("Edit")
+        edit_menu.addAction("Undo", self.editor.undo, QKeySequence.Undo)
+        edit_menu.addAction("Redo", self.editor.redo, QKeySequence.Redo)
+        edit_menu.addSeparator()
+        edit_menu.addAction("Cut", self.editor.cut, QKeySequence.Cut)
+        edit_menu.addAction("Copy", self.editor.copy, QKeySequence.Copy)
+        edit_menu.addAction("Paste", self.editor.paste, QKeySequence.Paste)
+        edit_menu.addAction("Select All", self.editor.selectAll, QKeySequence.SelectAll)
+        edit_menu.addSeparator()
+        
+        find_act = QAction("Find & Replace", self)
+        find_act.triggered.connect(self.show_find_dialog)
+        edit_menu.addAction(find_act)
+
+        # Menu Format
+        format_menu = menubar.addMenu("Format")
+        format_menu.addAction("Font", self.change_font)
+        
+        wrap_act = QAction("Word Wrap", self, checkable=True)
+        wrap_act.setChecked(True)
+        wrap_act.triggered.connect(self.toggle_wrap)
+        format_menu.addAction(wrap_act)
+
+        # Menu Help
+        menubar.addMenu("Help")
+
+    def create_toolbar(self):
+        # addToolBar() sesuai tabel
+        toolbar = self.addToolBar("Main Toolbar")
+        toolbar.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+        toolbar.setMovable(False)
+
+        # Menggunakan QStyle.StandardPixmap sesuai tabel
+        new_icon = self.style().standardIcon(QStyle.SP_FileIcon)
+        open_icon = self.style().standardIcon(QStyle.SP_DirIcon)
+        save_icon = self.style().standardIcon(QStyle.SP_DriveHDIcon)
+        cut_icon = self.style().standardIcon(QStyle.SP_TitleBarNormalButton)
+        copy_icon = self.style().standardIcon(QStyle.SP_FileLinkIcon)
+
+        toolbar.addAction(new_icon, "New", self.file_new)
+        toolbar.addAction(open_icon, "Open", self.file_open)
+        toolbar.addAction(save_icon, "Save", self.file_save)
+        toolbar.addSeparator()
+        toolbar.addAction(cut_icon, "Cut", self.editor.cut)
+        toolbar.addAction(copy_icon, "Copy", self.editor.copy)
+
+    def create_status_bar(self):
+        # QStatusBar real-time sesuai tabel
+        self.status = self.statusBar()
+        self.stats_label = QLabel("Baris: 1 | Karakter: 0")
+        self.status.addPermanentWidget(self.stats_label)
+        self.editor.cursorPositionChanged.connect(self.update_stats)
+
+    def update_stats(self):
+        cursor = self.editor.textCursor()
+        line = cursor.blockNumber() + 1
+        chars = len(self.editor.toPlainText())
+        self.stats_label.setText(f"Baris: {line} | Karakter: {chars} | UTF-8")
+
+    def handle_text_changed(self):
+        # Tracking perubahan (tanda *) sesuai tabel
+        if not self.is_modified:
+            self.is_modified = True
+            self.setWindowTitle("*" + self.windowTitle())
+
+    # --- Operasi File (QFileDialog) ---
+    def file_new(self):
+        if self.maybe_save():
+            self.editor.clear()
+            self.file_path = None
+            self.is_modified = False
+            self.setWindowTitle("Untitled - Notepad Clone")
+
+    def file_open(self):
+        if self.maybe_save():
+            path, _ = QFileDialog.getOpenFileName(self, "Open", "", "Text Files (*.txt)")
+            if path:
+                with open(path, 'r') as f:
+                    self.editor.setPlainText(f.read())
+                self.file_path = path
+                self.is_modified = False
+                self.setWindowTitle(path + " - Notepad Clone")
+
+    def file_save(self):
+        if self.file_path:
+            with open(self.file_path, 'w') as f:
+                f.write(self.editor.toPlainText())
+            self.is_modified = False
+            self.setWindowTitle(self.file_path + " - Notepad Clone")
+            return True
+        return self.file_save_as()
+
+    def file_save_as(self):
+        path, _ = QFileDialog.getSaveFileName(self, "Save As", "", "Text Files (*.txt)")
+        if path:
+            self.file_path = path
+            return self.file_save()
+        return False
+
+    def maybe_save(self):
+        # QMessageBox.question() sesuai tabel
+        if not self.is_modified: return True
+        ret = QMessageBox.question(self, "Notepad Clone", "Simpan perubahan?", 
+                                   QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
+        if ret == QMessageBox.Save: return self.file_save()
+        return ret == QMessageBox.Discard
+
+    def closeEvent(self, event):
+        # Konfirmasi sebelum menutup sesuai tabel
+        if self.maybe_save(): event.accept()
+        else: event.ignore()
+
+    def change_font(self):
+        # QFontDialog.getFont() sesuai tabel
+        font, ok = QFontDialog.getFont(self.editor.font(), self)
+        if ok: self.editor.setFont(font)
+
+    def toggle_wrap(self, checked):
+        mode = QTextEdit.WidgetWidth if checked else QTextEdit.NoWrap
+        self.editor.setLineWrapMode(mode)
+
+    def show_find_dialog(self):
+        # Custom QDialog sesuai tabel
+        dialog = FindReplaceDialog(self)
+        dialog.exec_()
+
+    def apply_qss(self):
+        # QSS Styling sesuai tabel
+        self.setStyleSheet("""
+            QMainWindow { background-color: #ffffff; }
+            QMenuBar { background-color: #2c3e50; color: white; padding: 5px; }
+            QToolBar { background-color: #f5f5f5; border-bottom: 1px solid #ccc; spacing: 10px; padding: 5px; }
+            QToolButton { background: white; border: 1px solid #ccc; border-radius: 4px; min-width: 50px; padding: 5px; }
+            QTextEdit { border: none; font-family: 'Consolas'; font-size: 11pt; selection-background-color: #3399ff; padding: 10px; }
+            QStatusBar { background-color: #f0f0f0; border-top: 1px solid #ccc; }
+        """)
+
+if __name__ == '__main__':
+    app = QApplication(sys.argv)
+    app.setStyle("Fusion") # Agar tampilan konsisten antar OS
+    win = NotepadClone()
+    win.show()
+    sys.exit(app.exec_())
